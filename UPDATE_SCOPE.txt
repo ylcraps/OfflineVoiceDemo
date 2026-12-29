@@ -1,0 +1,7 @@
+Update scope and honesty note
+
+- Previous OfflineVoice source retained under legacy/OfflineVoice.
+- GitHub workflow fetches upstream Danmoreng/qwen3-tts-android recursively, applies display-name branding, and builds its debug APK.
+- This package does not claim that the old Compose UI has been ported to the Qwen3 engine.
+- Incoming speech recognition and translation are not implemented.
+- Model weights are downloaded by the app on first launch.

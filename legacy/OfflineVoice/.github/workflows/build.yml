@@ -1,0 +1,73 @@
+name: Build OfflineVoice APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Download and embed Russian Piper models
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models"
+          mkdir -p downloads
+
+          for voice in irina dmitri denis ruslan; do
+            mkdir -p "downloads/$voice" "app/src/main/assets/models/$voice"
+            curl -fL --retry 5 "$BASE/vits-piper-ru_RU-${voice}-medium.tar.bz2" \
+              -o "downloads/${voice}.tar.bz2"
+            tar -xjf "downloads/${voice}.tar.bz2" -C "downloads/$voice" --strip-components=1
+
+            model="$(find "downloads/$voice" -maxdepth 1 -type f -name '*.onnx' -print -quit)"
+            test -n "$model"
+            test -s "$model"
+            test -s "downloads/$voice/tokens.txt"
+            test -d "downloads/$voice/espeak-ng-data"
+
+            cp "$model" "app/src/main/assets/models/$voice/model.onnx"
+            cp "downloads/$voice/tokens.txt" "app/src/main/assets/models/$voice/tokens.txt"
+            cp -a "downloads/$voice/espeak-ng-data" "app/src/main/assets/models/$voice/"
+            find "downloads/$voice" -maxdepth 1 -type f -name '*.json' \
+              -exec cp {} "app/src/main/assets/models/$voice/" \;
+          done
+
+      - name: Verify all voice assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for voice in irina dmitri denis ruslan; do
+            dir="app/src/main/assets/models/$voice"
+            test -s "$dir/model.onnx"
+            test -s "$dir/tokens.txt"
+            test -d "$dir/espeak-ng-data"
+            echo "Verified $voice"
+            du -h "$dir/model.onnx"
+          done
+
+      - name: Build debug APK
+        run: gradle --no-daemon clean assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OfflineVoice-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
