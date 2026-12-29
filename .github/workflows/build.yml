@@ -1,0 +1,82 @@
+name: Build OfflineVoice APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Download and embed Piper models
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p downloads app/src/main/assets/models/{irina,dmitri}
+          BASE="https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models"
+
+          curl -fL --retry 5 "$BASE/vits-piper-ru_RU-irina-medium.tar.bz2" -o downloads/irina.tar.bz2
+          curl -fL --retry 5 "$BASE/vits-piper-ru_RU-dmitri-medium.tar.bz2" -o downloads/dmitri.tar.bz2
+
+          mkdir -p downloads/irina downloads/dmitri
+          tar -xjf downloads/irina.tar.bz2 -C downloads/irina --strip-components=1
+          tar -xjf downloads/dmitri.tar.bz2 -C downloads/dmitri --strip-components=1
+
+          IRINA="$(find downloads/irina -maxdepth 1 -name '*.onnx' -print -quit)"
+          DMITRI="$(find downloads/dmitri -maxdepth 1 -name '*.onnx' -print -quit)"
+          test -n "$IRINA"
+          test -n "$DMITRI"
+          test -s "$IRINA"
+          test -s "$DMITRI"
+          test -s downloads/irina/tokens.txt
+          test -s downloads/dmitri/tokens.txt
+
+          cp "$IRINA" app/src/main/assets/models/irina/model.onnx
+          cp "$DMITRI" app/src/main/assets/models/dmitri/model.onnx
+          cp downloads/irina/tokens.txt app/src/main/assets/models/irina/tokens.txt
+          cp downloads/dmitri/tokens.txt app/src/main/assets/models/dmitri/tokens.txt
+
+          # Both Piper archives include the eSpeak-NG data needed by their model.
+          test -d downloads/irina/espeak-ng-data
+          test -d downloads/dmitri/espeak-ng-data
+          cp -a downloads/irina/espeak-ng-data app/src/main/assets/models/irina/
+          cp -a downloads/dmitri/espeak-ng-data app/src/main/assets/models/dmitri/
+
+          # Keep any model metadata shipped with the archive.
+          find downloads/irina -maxdepth 1 -type f -name '*.json' -exec cp {} app/src/main/assets/models/irina/ \;
+          find downloads/dmitri -maxdepth 1 -type f -name '*.json' -exec cp {} app/src/main/assets/models/dmitri/ \;
+
+      - name: Verify model assets
+        run: |
+          set -e
+          for voice in irina dmitri; do
+            test -s "app/src/main/assets/models/$voice/model.onnx"
+            test -s "app/src/main/assets/models/$voice/tokens.txt"
+            test -d "app/src/main/assets/models/$voice/espeak-ng-data"
+            du -h "app/src/main/assets/models/$voice/model.onnx"
+          done
+
+      - name: Build debug APK
+        run: gradle --no-daemon clean assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OfflineVoice-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
