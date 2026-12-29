@@ -126,8 +126,8 @@ private fun OfflineVoiceApp() {
                                 val generated = audio!!
                                 AudioPlayer.play(generated) { progress = it }
                                 status = "Воспроизведение завершено."
-                            } catch (e: Exception) {
-                                status = "Ошибка: ${e.message ?: "неизвестная ошибка"}"
+                            } catch (e: Throwable) {
+                                status = "Ошибка синтеза: ${e.javaClass.simpleName}: ${e.message ?: "без описания"}"
                             } finally {
                                 busy = false
                             }

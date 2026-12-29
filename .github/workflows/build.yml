@@ -23,52 +23,43 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Download and embed Piper models
+      - name: Download and embed Russian Piper models
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p downloads app/src/main/assets/models/{irina,dmitri}
           BASE="https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models"
+          mkdir -p downloads
 
-          curl -fL --retry 5 "$BASE/vits-piper-ru_RU-irina-medium.tar.bz2" -o downloads/irina.tar.bz2
-          curl -fL --retry 5 "$BASE/vits-piper-ru_RU-dmitri-medium.tar.bz2" -o downloads/dmitri.tar.bz2
+          for voice in irina dmitri denis ruslan; do
+            mkdir -p "downloads/$voice" "app/src/main/assets/models/$voice"
+            curl -fL --retry 5 "$BASE/vits-piper-ru_RU-${voice}-medium.tar.bz2" \
+              -o "downloads/${voice}.tar.bz2"
+            tar -xjf "downloads/${voice}.tar.bz2" -C "downloads/$voice" --strip-components=1
 
-          mkdir -p downloads/irina downloads/dmitri
-          tar -xjf downloads/irina.tar.bz2 -C downloads/irina --strip-components=1
-          tar -xjf downloads/dmitri.tar.bz2 -C downloads/dmitri --strip-components=1
+            model="$(find "downloads/$voice" -maxdepth 1 -type f -name '*.onnx' -print -quit)"
+            test -n "$model"
+            test -s "$model"
+            test -s "downloads/$voice/tokens.txt"
+            test -d "downloads/$voice/espeak-ng-data"
 
-          IRINA="$(find downloads/irina -maxdepth 1 -name '*.onnx' -print -quit)"
-          DMITRI="$(find downloads/dmitri -maxdepth 1 -name '*.onnx' -print -quit)"
-          test -n "$IRINA"
-          test -n "$DMITRI"
-          test -s "$IRINA"
-          test -s "$DMITRI"
-          test -s downloads/irina/tokens.txt
-          test -s downloads/dmitri/tokens.txt
+            cp "$model" "app/src/main/assets/models/$voice/model.onnx"
+            cp "downloads/$voice/tokens.txt" "app/src/main/assets/models/$voice/tokens.txt"
+            cp -a "downloads/$voice/espeak-ng-data" "app/src/main/assets/models/$voice/"
+            find "downloads/$voice" -maxdepth 1 -type f -name '*.json' \
+              -exec cp {} "app/src/main/assets/models/$voice/" \;
+          done
 
-          cp "$IRINA" app/src/main/assets/models/irina/model.onnx
-          cp "$DMITRI" app/src/main/assets/models/dmitri/model.onnx
-          cp downloads/irina/tokens.txt app/src/main/assets/models/irina/tokens.txt
-          cp downloads/dmitri/tokens.txt app/src/main/assets/models/dmitri/tokens.txt
-
-          # Both Piper archives include the eSpeak-NG data needed by their model.
-          test -d downloads/irina/espeak-ng-data
-          test -d downloads/dmitri/espeak-ng-data
-          cp -a downloads/irina/espeak-ng-data app/src/main/assets/models/irina/
-          cp -a downloads/dmitri/espeak-ng-data app/src/main/assets/models/dmitri/
-
-          # Keep any model metadata shipped with the archive.
-          find downloads/irina -maxdepth 1 -type f -name '*.json' -exec cp {} app/src/main/assets/models/irina/ \;
-          find downloads/dmitri -maxdepth 1 -type f -name '*.json' -exec cp {} app/src/main/assets/models/dmitri/ \;
-
-      - name: Verify model assets
+      - name: Verify all voice assets
+        shell: bash
         run: |
-          set -e
-          for voice in irina dmitri; do
-            test -s "app/src/main/assets/models/$voice/model.onnx"
-            test -s "app/src/main/assets/models/$voice/tokens.txt"
-            test -d "app/src/main/assets/models/$voice/espeak-ng-data"
-            du -h "app/src/main/assets/models/$voice/model.onnx"
+          set -euo pipefail
+          for voice in irina dmitri denis ruslan; do
+            dir="app/src/main/assets/models/$voice"
+            test -s "$dir/model.onnx"
+            test -s "$dir/tokens.txt"
+            test -d "$dir/espeak-ng-data"
+            echo "Verified $voice"
+            du -h "$dir/model.onnx"
           done
 
       - name: Build debug APK
