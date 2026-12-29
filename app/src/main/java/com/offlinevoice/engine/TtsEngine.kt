@@ -17,32 +17,30 @@ class TtsEngine(private val context: Context) {
         withContext(Dispatchers.IO) {
             require(text.isNotBlank()) { "Введите текст для озвучивания" }
             val dir = ModelAssets.install(context, voice.assetFolder)
-            val vits = OfflineTtsVitsModelConfig(
-                model = "${dir.absolutePath}/model.onnx",
-                tokens = "${dir.absolutePath}/tokens.txt",
-                dataDir = "${dir.absolutePath}/espeak-ng-data",
-                noiseScale = settings.liveliness.coerceIn(0.1f, 1.5f),
-                noiseScaleW = settings.noiseScaleW.coerceIn(0.1f, 1.5f)
-            )
-            val config = OfflineTtsConfig(
-                model = OfflineTtsModelConfig(
-                    vits = vits,
-                    numThreads = 2,
-                    debug = false,
-                    provider = "cpu"
-                ),
-                maxNumSentences = 1
-            )
-            val tts = OfflineTts(config = config)
+            val vits = OfflineTtsVitsModelConfig.builder()
+                .setModel("${dir.absolutePath}/model.onnx")
+                .setTokens("${dir.absolutePath}/tokens.txt")
+                .setDataDir("${dir.absolutePath}/espeak-ng-data")
+                .setNoiseScale(settings.liveliness.coerceIn(0.1f, 1.5f))
+                .setNoiseScaleW(settings.noiseScaleW.coerceIn(0.1f, 1.5f))
+                .build()
+            val model = OfflineTtsModelConfig.builder()
+                .setVits(vits)
+                .setNumThreads(2)
+                .setDebug(false)
+                .setProvider("cpu")
+                .build()
+            val config = OfflineTtsConfig.builder()
+                .setModel(model)
+                .setMaxNumSentences(1)
+                .build()
+            val tts = OfflineTts(config)
             try {
-                val audio = tts.generate(
-                    text = text,
-                    sid = 0,
-                    speed = settings.speed.coerceIn(0.5f, 2f)
-                )
-                val pitched = AudioProcessor.changePitch(audio.samples, settings.pitch)
-                val processed = if (settings.whisper) AudioProcessor.whisper(pitched, audio.sampleRate) else pitched
-                SpeechAudio(processed, audio.sampleRate)
+                val audio = tts.generate(text, 0, settings.speed.coerceIn(0.5f, 2f))
+                val sampleRate = audio.getSampleRate()
+                val pitched = AudioProcessor.changePitch(audio.getSamples(), settings.pitch)
+                val processed = if (settings.whisper) AudioProcessor.whisper(pitched, sampleRate) else pitched
+                SpeechAudio(processed, sampleRate)
             } finally {
                 tts.release()
             }
